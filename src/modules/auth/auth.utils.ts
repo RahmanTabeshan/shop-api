@@ -3,15 +3,16 @@ import type { CookieOptions, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { unauthorized } from "../../errors/app-error.js";
+import { env } from "../../config/env.js";
 
 // Cookie Constants
 export const COOKIE_USER_SESSION = "user_session";
 export const COOKIE_USER_TOKEN = "user_token";
 
-const isProduction = process.env.NODE_ENV === "production";
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN?.trim() || undefined;
-const JWT_SECRET = process.env.JWT_SECRET || "fallback_dev_shop_api_jwt_secret_key_2026";
-const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || "7d") as jwt.SignOptions["expiresIn"];
+const isProduction = env.isProduction;
+const COOKIE_DOMAIN = env.COOKIE_DOMAIN;
+const JWT_SECRET = env.JWT_SECRET;
+const JWT_EXPIRES_IN = env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"];
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const BCRYPT_SALT_ROUNDS = 10;
 

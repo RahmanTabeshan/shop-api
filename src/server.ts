@@ -1,10 +1,8 @@
-import dotenv from "dotenv";
+import { env } from "./config/env.js";
 import { app } from "./app.js";
 import { checkDbConnection, disconnectDb } from "./config/dbconnect.js";
 
-dotenv.config();
-
-const PORT = process.env.PORT || 3000;
+const PORT = env.PORT;
 
 /**
  * Functional Server Startup:
@@ -22,7 +20,7 @@ const startServer = async (): Promise<void> => {
 
   const server = app.listen(PORT, () => {
     console.log(
-      `🚀 Server is running in ${process.env.NODE_ENV || "development"} mode on Port:${PORT}`
+      `🚀 Server is running in ${env.NODE_ENV} mode on Port:${PORT}`
     );
   });
 

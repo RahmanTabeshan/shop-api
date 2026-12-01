@@ -1,13 +1,29 @@
 import type { Express, Request, Response } from "express";
 import swaggerUi from "swagger-ui-express";
 import swaggerJSDoc from "swagger-jsdoc";
+import { env } from "./env.js";
 
-const rawBaseUrl = process.env.BASE_URL?.trim() || "";
-const baseUrl = rawBaseUrl
-    ? (rawBaseUrl.startsWith("/") ? rawBaseUrl : `/${rawBaseUrl}`).replace(/\/+$/, "")
-    : "";
+const baseUrl = env.BASE_URL;
+const port = env.PORT;
+const isTypeScriptRuntime = import.meta.url.endsWith(".ts");
 
-const port = process.env.PORT || "5000";
+const swaggerServers = env.isProduction
+  ? [
+      {
+        url: baseUrl || "/",
+        description: "سرور جاری (Production)",
+      },
+    ]
+  : [
+      {
+        url: `http://localhost:${port}${baseUrl}`,
+        description: "محیط توسعه لوکال (Development)",
+      },
+      {
+        url: baseUrl || "/",
+        description: "دامنه جاری (Current Origin)",
+      },
+    ];
 
 const swaggerOptions: swaggerJSDoc.Options = {
   definition: {
@@ -17,12 +33,7 @@ const swaggerOptions: swaggerJSDoc.Options = {
       version: "1.0.0",
       description: "مستندات تعاملی REST API فروشگاه همراه با احراز هویت کوکی",
     },
-    servers: [
-      {
-        url: `http://localhost:${port}${baseUrl}`,
-        description: "محیط توسعه لوکال (Development)",
-      },
-    ],
+    servers: swaggerServers,
     components: {
       securitySchemes: {
         userSessionCookieAuth: {
@@ -40,11 +51,9 @@ const swaggerOptions: swaggerJSDoc.Options = {
       },
     },
   },
-  apis: [
-    "./src/modules/**/*.routes.ts",
-    "./src/routes/*.ts",
-    "./dist/modules/**/*.routes.js",
-  ],
+  apis: isTypeScriptRuntime
+    ? ["./src/modules/**/*.routes.ts", "./src/routes/*.ts"]
+    : ["./dist/modules/**/*.routes.js", "./dist/routes/*.js"],
 };
 
 export const swaggerSpec = swaggerJSDoc(swaggerOptions);

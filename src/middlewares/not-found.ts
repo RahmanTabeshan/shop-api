@@ -1,10 +1,10 @@
 import type { Request, Response } from "express";
 
-export const notFoundHandler = (_req: Request, res: Response) => {
+export const notFoundHandler = (_req: Request, res: Response): void => {
     res.status(404).json({
-        status: 404,
+        success: false,
+        statusCode: 404,
         message: "صفحه مورد نظر یافت نشد",
-        Code: "Not Found",
     });
 };
 

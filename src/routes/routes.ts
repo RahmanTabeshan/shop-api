@@ -1,11 +1,9 @@
 import { Router } from "express";
+import { env } from "../config/env.js";
 import apiRoutes from "../modules/api/api.routes.js";
 import authRoutes from "../modules/auth/auth.routes.js";
 
-const rawBaseUrl = process.env.BASE_URL?.trim() || "";
-const baseUrl = rawBaseUrl
-    ? (rawBaseUrl.startsWith("/") ? rawBaseUrl : `/${rawBaseUrl}`).replace(/\/+$/, "")
-    : "";
+const baseUrl = env.BASE_URL;
 
 const routes: Router = Router();
 

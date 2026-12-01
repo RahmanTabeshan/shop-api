@@ -18,8 +18,16 @@ import type {
     VerifyOtpDto,
 } from "./auth.types.js";
 
+const requireAuthenticatedUserId = (req: Request, message: string): string => {
+    const userId = req.user?.id;
+    if (!userId) {
+        throw unauthorized(message);
+    }
+    return userId;
+};
+
 /**
- * Functional Request Handler: POST /api/auth/login-password
+ * Functional Request Handler: POST /auth/login-password
  */
 export const loginPasswordHandler = async (
     req: Request,
@@ -42,7 +50,7 @@ export const loginPasswordHandler = async (
 };
 
 /**
- * Functional Request Handler: POST /api/auth/send-otp
+ * Functional Request Handler: POST /auth/send-otp
  */
 export const sendOtpHandler = async (
     req: Request,
@@ -64,7 +72,7 @@ export const sendOtpHandler = async (
 };
 
 /**
- * Functional Request Handler: POST /api/auth/verify-otp
+ * Functional Request Handler: POST /auth/verify-otp
  */
 export const verifyOtpHandler = async (
     req: Request,
@@ -87,7 +95,7 @@ export const verifyOtpHandler = async (
 };
 
 /**
- * Functional Request Handler: POST /api/auth/set-password
+ * Functional Request Handler: POST /auth/set-password
  */
 export const setPasswordHandler = async (
     req: Request,
@@ -96,12 +104,10 @@ export const setPasswordHandler = async (
 ): Promise<void> => {
     try {
         const payload = req.body as SetPasswordDto;
-        const userId = req.user?.id;
-        if (!userId) {
-            throw unauthorized(
-                "برای ثبت یا تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
-            );
-        }
+        const userId = requireAuthenticatedUserId(
+            req,
+            "برای ثبت یا تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
+        );
 
         const result = await setPassword(userId, payload);
 
@@ -123,12 +129,10 @@ export const sendChangePasswordOtpHandler = async (
     next: NextFunction,
 ): Promise<void> => {
     try {
-        const userId = req.user?.id;
-        if (!userId) {
-            throw unauthorized(
-                "برای تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
-            );
-        }
+        const userId = requireAuthenticatedUserId(
+            req,
+            "برای تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
+        );
 
         const { message, ...data } = await sendChangePasswordOtp(userId);
 
@@ -152,12 +156,10 @@ export const changePasswordHandler = async (
 ): Promise<void> => {
     try {
         const payload = req.body as ChangePasswordDto;
-        const userId = req.user?.id;
-        if (!userId) {
-            throw unauthorized(
-                "برای تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
-            );
-        }
+        const userId = requireAuthenticatedUserId(
+            req,
+            "برای تغییر رمز عبور ابتدا باید وارد حساب کاربری خود شوید",
+        );
 
         const result = await changePassword(userId, payload);
 
@@ -171,7 +173,7 @@ export const changePasswordHandler = async (
 };
 
 /**
- * Functional Request Handler: POST /api/auth/logout
+ * Functional Request Handler: POST /auth/logout
  */
 export const logoutHandler = async (
     _req: Request,
@@ -191,7 +193,7 @@ export const logoutHandler = async (
 };
 
 /**
- * Functional Request Handler: GET /api/auth/me
+ * Functional Request Handler: GET /auth/me
  */
 export const meHandler = async (
     req: Request,
@@ -199,10 +201,7 @@ export const meHandler = async (
     next: NextFunction,
 ): Promise<void> => {
     try {
-        const userId = req.user?.id;
-        if (!userId) {
-            throw unauthorized("احراز هویت انجام نشده است");
-        }
+        const userId = requireAuthenticatedUserId(req, "احراز هویت انجام نشده است");
 
         const user = await getCurrentUser(userId);
 

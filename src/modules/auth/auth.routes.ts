@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "./auth.middleware.js";
 import { validate } from "../../middlewares/validate.js";
-import { authLimiter } from "../../middlewares/rate-limit.js";
+import { ensureDeviceCookie, otpLimiters } from "../../middlewares/rate-limit.js";
 import {
     changePasswordHandler,
     loginPasswordHandler,
@@ -22,8 +22,8 @@ import {
 
 const authRoutes: Router = Router();
 
-// Rate limiting: 5 requests per 15 minutes per IP on auth endpoints
-authRoutes.use(authLimiter);
+// Issue signed HttpOnly device_id cookie on auth endpoints (used for OTP per-device rate limiting)
+authRoutes.use(ensureDeviceCookie);
 
 /**
  * @openapi
@@ -53,6 +53,8 @@ authRoutes.use(authLimiter);
  *         description: ورود موفق و ست شدن کوکی‌های user_session و user_token
  *       400:
  *         description: اطلاعات نامعتبر یا رمز عبور اشتباه
+ *       429:
+ *         description: قفل موقت ۵ دقیقه‌ای پس از ۳ بار ورود رمز عبور اشتباه
  */
 authRoutes.post(
     "/login-password",
@@ -84,9 +86,12 @@ authRoutes.post(
  *         description: کد تایید ارسال شد (یا در صورت درخواست قبل از اتمام ۲ دقیقه، کد قبلی معتبر و زمان باقی‌مانده در expiresIn بازمی‌گردد)
  *       400:
  *         description: شماره موبایل وارد شده نامعتبر است
+ *       429:
+ *         description: محدودیت ارسال کد تایید از این دستگاه (حداکثر ۵ درخواست در ۱۵ دقیقه)
  */
 authRoutes.post(
     "/send-otp",
+    ...otpLimiters,
     validate(sendOtpSchema),
     sendOtpHandler,
 );
@@ -178,10 +183,13 @@ authRoutes.post(
  *         description: کاربر هنوز رمزی تعیین نکرده است
  *       401:
  *         description: احراز هویت انجام نشده است
+ *       429:
+ *         description: محدودیت ارسال کد تایید از این دستگاه (حداکثر ۵ درخواست در ۱۵ دقیقه)
  */
 authRoutes.post(
     "/change-password/send-otp",
     authenticate,
+    ...otpLimiters,
     sendChangePasswordOtpHandler,
 );
 

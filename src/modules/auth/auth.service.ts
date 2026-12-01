@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { env } from "../../config/env.js";
 import {
     badRequest,
     notFound,
@@ -24,6 +25,8 @@ import type {
 
 const OTP_EXPIRATION_SECONDS = 120; // 2 minutes
 const MAX_OTP_ATTEMPTS = 5;
+const MAX_PASSWORD_ATTEMPTS = 3;
+const PASSWORD_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 interface IssuedOtp {
     code: string;
@@ -63,7 +66,7 @@ const createAndIssueOtp = async (
         const remainingMs = activeOtp.expiresAt.getTime() - Date.now();
         const remainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
 
-        if (process.env.NODE_ENV !== "production") {
+        if (!env.isProduction) {
             console.log(
                 `[${context} OTP DEV] Phone: ${phone} -> Active Code: ${activeOtp.code} (Still valid for ${remainingSeconds}s)`,
             );
@@ -94,7 +97,7 @@ const createAndIssueOtp = async (
         },
     });
 
-    if (process.env.NODE_ENV !== "production") {
+    if (!env.isProduction) {
         console.log(`[${context} OTP DEV] Phone: ${phone} -> Code: ${code} (Expires in 2m)`);
     }
 
@@ -179,7 +182,7 @@ export const sendOtp = async (data: SendOtpDto): Promise<SendOtpResponse> => {
     });
 
     const { code, expiresIn, isExisting } = await createAndIssueOtp(data.phone, "AUTH");
-    const isDev = process.env.NODE_ENV !== "production";
+    const isDev = !env.isProduction;
 
     const isNewUser = !existingUser;
     const message = isExisting
@@ -196,6 +199,46 @@ export const sendOtp = async (data: SendOtpDto): Promise<SendOtpResponse> => {
     };
 };
 
+const recordFailedPasswordAttempt = async (
+    userId: string,
+    failedLoginAttempts: number,
+    loginLockedUntil: Date | null,
+    now: Date,
+): Promise<never> => {
+    const baseAttempts =
+        loginLockedUntil && loginLockedUntil <= now ? 0 : failedLoginAttempts;
+    const nextAttempts = baseAttempts + 1;
+
+    if (nextAttempts >= MAX_PASSWORD_ATTEMPTS) {
+        const lockedUntil = new Date(now.getTime() + PASSWORD_LOCK_MS);
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                failedLoginAttempts: nextAttempts,
+                loginLockedUntil: lockedUntil,
+            },
+        });
+
+        throw tooManyRequests(
+            "تعداد دفعات ورود رمز عبور اشتباه به حد مجاز (۳ بار) رسید. حساب شما به مدت ۵ دقیقه موقتاً قفل شد",
+            { retryAfterSeconds: Math.ceil(PASSWORD_LOCK_MS / 1000) },
+        );
+    }
+
+    await prisma.user.update({
+        where: { id: userId },
+        data: {
+            failedLoginAttempts: nextAttempts,
+            loginLockedUntil: null,
+        },
+    });
+
+    const remainingAttempts = MAX_PASSWORD_ATTEMPTS - nextAttempts;
+    throw badRequest(
+        `شماره موبایل یا رمز عبور وارد شده نادرست است (${remainingAttempts} تلاش باقی‌مانده تا قفل موقت)`,
+    );
+};
+
 /**
  * Functional: Login with phone and password (verifying against PostgreSQL and issuing 7-day user token)
  */
@@ -208,12 +251,26 @@ export const loginWithPassword = async (
             id: true,
             phone: true,
             password: true,
+            failedLoginAttempts: true,
+            loginLockedUntil: true,
             createdAt: true,
         },
     });
 
     if (!user) {
         throw badRequest("شماره موبایل یا رمز عبور وارد شده نادرست است");
+    }
+
+    const now = new Date();
+    if (user.loginLockedUntil && user.loginLockedUntil > now) {
+        const remainingSeconds = Math.max(
+            1,
+            Math.ceil((user.loginLockedUntil.getTime() - now.getTime()) / 1000),
+        );
+        throw tooManyRequests(
+            `حساب کاربری به دلیل ورود مکرر رمز عبور اشتباه موقتاً قفل شده است. لطفاً ${remainingSeconds} ثانیه دیگر تلاش کنید`,
+            { retryAfterSeconds: remainingSeconds },
+        );
     }
 
     if (!user.password) {
@@ -224,7 +281,22 @@ export const loginWithPassword = async (
 
     const isMatch = await comparePassword(data.password, user.password);
     if (!isMatch) {
-        throw badRequest("شماره موبایل یا رمز عبور وارد شده نادرست است");
+        await recordFailedPasswordAttempt(
+            user.id,
+            user.failedLoginAttempts,
+            user.loginLockedUntil,
+            now,
+        );
+    }
+
+    if (user.failedLoginAttempts > 0 || user.loginLockedUntil !== null) {
+        await prisma.user.update({
+            where: { id: user.id },
+            data: {
+                failedLoginAttempts: 0,
+                loginLockedUntil: null,
+            },
+        });
     }
 
     const token = generateUserToken(user.id);
@@ -287,31 +359,53 @@ export const verifyOtp = async (
 };
 
 /**
- * Functional: Set initial password for authenticated user who has no password
+ * Functional Helper: Fetch user and validate password presence for password management actions
  */
-export const setPassword = async (
+const getUserForPasswordAction = async (
     userId: string,
-    data: SetPasswordDto,
-): Promise<{ success: boolean; message: string }> => {
+    mustHavePassword: boolean,
+): Promise<{ id: string; phone: string }> => {
     const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, password: true },
+        select: { id: true, phone: true, password: true },
     });
 
     if (!user) {
         throw unauthorized("کاربری با این مشخصات یافت نشد");
     }
 
-    if (user.password) {
+    if (mustHavePassword && !user.password) {
+        throw badRequest(
+            "برای حساب کاربری شما هنوز رمز عبوری تعیین نشده است. لطفاً ابتدا از بخش تعیین رمز عبور اقدام فرمایید",
+        );
+    }
+
+    if (!mustHavePassword && user.password) {
         throw badRequest(
             "شما قبلاً برای این حساب کاربری رمز عبور تعیین کرده‌اید. جهت تغییر رمز عبور، از فرآیند تغییر رمز با کد تأیید پیامکی استفاده فرمایید",
         );
     }
 
+    return { id: user.id, phone: user.phone };
+};
+
+/**
+ * Functional: Set initial password for authenticated user who has no password
+ */
+export const setPassword = async (
+    userId: string,
+    data: SetPasswordDto,
+): Promise<{ success: boolean; message: string }> => {
+    await getUserForPasswordAction(userId, false);
+
     const hashedPassword = await hashPassword(data.newPassword);
     await prisma.user.update({
         where: { id: userId },
-        data: { password: hashedPassword },
+        data: {
+            password: hashedPassword,
+            failedLoginAttempts: 0,
+            loginLockedUntil: null,
+        },
     });
 
     return {
@@ -326,23 +420,10 @@ export const setPassword = async (
 export const sendChangePasswordOtp = async (
     userId: string,
 ): Promise<SendOtpResponse> => {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { id: true, phone: true, password: true },
-    });
-
-    if (!user) {
-        throw unauthorized("کاربری با این مشخصات یافت نشد");
-    }
-
-    if (!user.password) {
-        throw badRequest(
-            "برای حساب کاربری شما هنوز رمز عبوری تعیین نشده است. لطفاً ابتدا از بخش تعیین رمز عبور اقدام فرمایید",
-        );
-    }
+    const user = await getUserForPasswordAction(userId, true);
 
     const { code, expiresIn, isExisting } = await createAndIssueOtp(user.phone, "CHANGE-PASSWORD");
-    const isDev = process.env.NODE_ENV !== "production";
+    const isDev = !env.isProduction;
 
     const message = isExisting
         ? "کد هنوز معتبر است"
@@ -363,27 +444,18 @@ export const changePassword = async (
     userId: string,
     data: ChangePasswordDto,
 ): Promise<{ success: boolean; message: string }> => {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { id: true, phone: true, password: true },
-    });
-
-    if (!user) {
-        throw unauthorized("کاربری با این مشخصات یافت نشد");
-    }
-
-    if (!user.password) {
-        throw badRequest(
-            "برای حساب کاربری شما هنوز رمز عبوری تعیین نشده است. لطفاً ابتدا از بخش تعیین رمز عبور اقدام فرمایید",
-        );
-    }
+    const user = await getUserForPasswordAction(userId, true);
 
     await verifyAndConsumeOtp(user.phone, data.code);
 
     const hashedPassword = await hashPassword(data.newPassword);
     await prisma.user.update({
         where: { id: userId },
-        data: { password: hashedPassword },
+        data: {
+            password: hashedPassword,
+            failedLoginAttempts: 0,
+            loginLockedUntil: null,
+        },
     });
 
     return {

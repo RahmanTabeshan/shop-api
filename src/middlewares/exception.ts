@@ -1,8 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { isAppError } from "../errors/app-error.js";
-
-const isProduction = process.env.NODE_ENV === "production";
+import { env } from "../config/env.js";
 
 /**
  * Functional Global Exception Handler Middleware
@@ -48,7 +47,7 @@ export const exceptionHandler = (
     success: false,
     statusCode: 500,
     message: "خطای غیرمنتظره در سرور رخ داده است",
-    ...(!isProduction ? { error: error.message, stack: error.stack } : {}),
+    ...(!env.isProduction ? { error: error.message, stack: error.stack } : {}),
   });
 };
 

@@ -1,4 +1,4 @@
-import { prisma } from "./prisma.js";
+import { pool, prisma } from "./prisma.js";
 
 /**
  * Functional helper: Verifies connection to PostgreSQL database
@@ -17,11 +17,12 @@ export const checkDbConnection = async (): Promise<boolean> => {
 };
 
 /**
- * Functional helper: Gracefully disconnects Prisma client
+ * Functional helper: Gracefully disconnects Prisma client and closes pg.Pool
  */
 export const disconnectDb = async (): Promise<void> => {
   try {
     await prisma.$disconnect();
+    await pool.end();
     console.log("🔌 Database disconnected gracefully.");
   } catch (error) {
     console.error("Error disconnecting database:", error);

@@ -1,9 +1,11 @@
 model User {
-  id        String    @id @default(cuid())
-  phone     String    @unique
-  password  String?   // رمز عبور اختیاری
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                  String    @id @default(cuid())
+  phone               String    @unique
+  password            String?   // رمز عبور اختیاری
+  failedLoginAttempts Int       @default(0)
+  loginLockedUntil    DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@index([phone])
 }

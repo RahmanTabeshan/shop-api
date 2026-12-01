@@ -1,19 +1,6 @@
 import type { CorsOptions } from "cors";
 import { forbidden } from "../errors/app-error.js";
-
-/**
- * Retrieve and normalize allowed origins from the environment variable
- */
-const getAllowedOrigins = (): string[] => {
-  const origins = process.env.ALLOWED_ORIGINS;
-  if (!origins) {
-    return [];
-  }
-  return origins
-    .split(",")
-    .map((origin) => origin.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-};
+import { env } from "./env.js";
 
 /**
  * Enterprise Production-Ready CORS Options
@@ -21,7 +8,7 @@ const getAllowedOrigins = (): string[] => {
 export const corsOptions: CorsOptions = {
   origin: (origin, callback) => {
     // 1. In development mode, permit all incoming origins
-    if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
+    if (env.isDevelopment) {
       return callback(null, true);
     }
 
@@ -31,10 +18,9 @@ export const corsOptions: CorsOptions = {
     }
 
     // 3. In production mode, strictly validate against ALLOWED_ORIGINS whitelist
-    const allowedOrigins = getAllowedOrigins();
     const normalizedOrigin = origin.replace(/\/$/, "");
 
-    if (allowedOrigins.includes(normalizedOrigin)) {
+    if (env.ALLOWED_ORIGINS.includes(normalizedOrigin)) {
       return callback(null, true);
     }
 
