@@ -129,12 +129,16 @@ export const validate = (schema: ZodType, part: RequestPart = "body") => {
                 return;
             }
 
-            // 8. Strict Data Assignment & Sanitization (V8 optimized, avoiding slow delete in loops)
-            if (part === "query") {
-                req.query = result.data as typeof req.query;
-            } else if (part === "params") {
+            // 8. Data hand-off without fighting the framework:
+            //    - body and params are plain writable properties in Express 5, so the
+            //      sanitized/coerced value replaces the raw one (this keeps critical
+            //      normalization like phone-digit conversion available downstream).
+            //    - req.query is a getter-only property in Express 5, so query is
+            //      VALIDATION-ONLY here: the request passes through untouched and the
+            //      service layer performs its own transformation via the same schema.
+            if (part === "params") {
                 req.params = result.data as typeof req.params;
-            } else {
+            } else if (part === "body") {
                 req.body = result.data;
             }
 
